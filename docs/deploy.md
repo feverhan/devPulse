@@ -36,10 +36,10 @@ pwsh -File .\scripts\install.ps1
 目标机器不通外网时，在有网环境生成：
 
 ```bash
-pwsh -File .\scripts\bundle.ps1 -Version 1.0.0
+pwsh -File .\scripts\bundle.ps1 -Version 1.1.0
 ```
 
-产物 `dist/devpulse-1.0.0.zip`（约 70 MB），解压后运行 `安装.bat`（Windows）或  
+产物 `dist/devpulse-1.1.0.zip`（约 70 MB），解压后运行 `安装.bat`（Windows）或
 `bash install.sh`（Linux / macOS）。包内含镜像、编排文件、安装脚本与本文档。
 
 ## 3. 免容器运行
@@ -63,6 +63,16 @@ bash scripts/standalone/build.sh
 ./devpulse-cli --port 8000 --data-dir /opt/devpulse/data --no-browser
 ```
 
+Windows 对外发布使用目录式构建，避免单文件 PyInstaller 被安全软件启发式误报：
+
+```powershell
+pwsh -File .\scripts\standalone\build-installer.ps1
+```
+
+脚本读取 `frontend/package.json` 的版本号，产出 `dist/devpulse-<version>-x64.msi`、
+`dist/devpulse-<version>-portable.tar.gz` 及对应的 `.sha256` 文件。MSI 安装到当前用户的
+`%LOCALAPPDATA%\Programs\Dev Pulse`，无需管理员权限。
+
 数据目录默认落在系统用户目录：Windows 为 `%LOCALAPPDATA%\devpulse`，
 Linux/macOS 为 `~/.local/share/devpulse`；加 `--portable` 则放在程序同级的 `data`，
 适合整目录拷贝迁移。端口被占用时自动顺延到下一个可用端口，
@@ -77,7 +87,7 @@ Linux/macOS 为 `~/.local/share/devpulse`；加 `--portable` 则放在程序同�
 
 ```bash
 podman run -d --name worklog-reporter -p 8000:8000 \
-  -v worklog-data:/app/data worklog-reporter:1.0.0
+  -v worklog-data:/app/data worklog-reporter:1.1.0
 ```
 
 启动过程全自动：建库（容器内 SQLite，位于 `/app/data/worklog.db`）→ 建表并补齐字段 →  
@@ -97,7 +107,7 @@ podman run -d --name worklog-reporter -p 8000:8000 \
 ```bash
 podman run -d --name worklog-reporter -p 8000:8000 \
   -e DATABASE_URL='mysql+pymysql://user:pwd@host:3306/daylife?charset=utf8mb4' \
-  -v worklog-data:/app/data worklog-reporter:1.0.0
+  -v worklog-data:/app/data worklog-reporter:1.1.0
 ```
 
 命令行初始化：
@@ -190,8 +200,8 @@ openssl rand -hex 32
 ### 7.1 离线：导入镜像包
 
 ```bash
-podman load -i worklog-reporter-1.0.0.tar
-# docker load -i worklog-reporter-1.0.0.tar
+podman load -i worklog-reporter-1.1.0.tar
+# docker load -i worklog-reporter-1.1.0.tar
 ```
 
 ### 7.2 Podman
@@ -213,16 +223,16 @@ docker compose -f docker-compose.yml up -d
 ### 7.4 从镜像仓库拉取
 
 ```bash
-podman pull ascr.asun.cloud/visitor/worklog-reporter:1.0.0
-podman tag ascr.asun.cloud/visitor/worklog-reporter:1.0.0 worklog-reporter:1.0.0
+podman pull ascr.asun.cloud/visitor/worklog-reporter:1.1.0
+podman tag ascr.asun.cloud/visitor/worklog-reporter:1.1.0 worklog-reporter:1.1.0
 podman-compose -f docker-compose.yml up -d
 ```
 
 ### 7.5 从源码包构建
 
 ```bash
-tar -xzf worklog-reporter-src-1.0.0.tar.gz
-cd worklog-reporter-src-1.0.0
+tar -xzf worklog-reporter-src-1.1.0.tar.gz
+cd worklog-reporter-src-1.1.0
 cp .env.example .env    # 按第 3 节填写
 podman-compose -f docker-compose.yml up -d --build
 ```
@@ -231,7 +241,7 @@ podman-compose -f docker-compose.yml up -d --build
 
 ```bash
 curl http://127.0.0.1:8000/api/health
-# {"status":"ok","app":"工时周报","version":"1.0.0"}
+# {"status":"ok","app":"工时周报","version":"1.1.0"}
 ```
 
 浏览器打开 `http://<服务器地址>:8000`。

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product
+    Id="*"
+    Name="Dev Pulse"
+    Language="2052"
+    Version="$(var.ProductVersion)"
+    Manufacturer="Dev Pulse"
+    UpgradeCode="E2A3AA55-4C4D-43C6-B0F3-BDDE61039B0A">
+    <Package
+      Id="*"
+      Keywords="Installer"
+      Description="Dev Pulse desktop application"
+      Comments="Per-user installation"
+      Manufacturer="Dev Pulse"
+      InstallerVersion="500"
+      Compressed="yes"
+      InstallScope="perUser"
+      Platform="x64" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Dev Pulse is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <Feature Id="ProductFeature" Title="Dev Pulse" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="ApplicationShortcut" />
+    </Feature>
+  </Product>
+
+  <Fragment>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="Dev Pulse" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="Dev Pulse" />
+      </Directory>
+    </Directory>
+  </Fragment>
+
+  <Fragment>
+    <Component
+      Id="ApplicationShortcut"
+      Directory="ApplicationProgramsFolder"
+      Guid="*">
+      <Shortcut
+        Id="StartMenuShortcut"
+        Name="Dev Pulse"
+        Target="[INSTALLFOLDER]devpulse.exe"
+        WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder
+        Id="RemoveApplicationProgramsFolder"
+        On="uninstall" />
+      <RegistryValue
+        Root="HKCU"
+        Key="Software\DevPulse"
+        Name="InstallLocation"
+        Type="string"
+        Value="[INSTALLFOLDER]"
+        KeyPath="yes" />
+    </Component>
+  </Fragment>
+</Wix>

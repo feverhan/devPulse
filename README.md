@@ -6,13 +6,13 @@
 
 ## 下载与启动
 
-到 [Releases](https://github.com/feverhan/devPulse/releases) 下载 `devpulse-standalone-v1.0.0.zip`，解压后：
+到 [Releases](https://github.com/feverhan/devPulse/releases) 下载 `devpulse-1.1.0-x64.msi` 并安装：
 
-1. 双击 `devpulse.exe`，弹出图形启动器
-2. 首次使用可修改端口和数据目录，点「启动」
-3. 点「打开页面」，浏览器进入初始化向导
+1. 运行安装包
+2. 从开始菜单打开「Dev Pulse」
+3. 点「启动」，再点「打开页面」进入初始化向导
 
-关闭启动器窗口或点「停止」即结束服务。没有图形界面的场景（服务器、脚本）用 `devpulse-cli.exe`：
+关闭启动器窗口或点「停止」即结束服务。源码构建版本仍可使用命令行模式：
 
 ```bash
 devpulse-cli.exe --port 8000 --data-dir D:\devpulse\data --no-browser
@@ -136,7 +136,7 @@ docker compose -f docker-compose.mysql.yml up -d --build
 单容器快速启动：
 
 ```bash
-docker run -d -p 8000:8000 -v devpulse-data:/app/data worklog-reporter:1.0.0
+docker run -d -p 8000:8000 -v devpulse-data:/app/data worklog-reporter:1.1.0
 ```
 
 > Windows 绑定挂载目录上 SQLite WAL 可能创建失败，容器部署用命名卷 `-v devpulse-data:/app/data`，不要用 `-v ./data:/app/data`。

@@ -6,7 +6,7 @@ services:
       args:
         REGISTRY: ${REGISTRY:-docker.m.daocloud.io/library}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.aliyun.com/pypi/simple}
-    image: worklog-reporter:1.0.0
+    image: worklog-reporter:1.1.0
     container_name: worklog-reporter
     restart: unless-stopped
     # 不强制要求 .env：留空即以容器内 SQLite 直接可用

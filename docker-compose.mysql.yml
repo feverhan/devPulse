@@ -4,7 +4,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: worklog-reporter:1.0.0
+    image: worklog-reporter:1.1.0
     container_name: worklog-reporter
     restart: unless-stopped
     environment:

@@ -6,7 +6,7 @@
 #   bash scripts/install.sh --port 9000 --data-dir /opt/devpulse/data
 set -euo pipefail
 
-IMAGE="ascr.asun.cloud/visitor/worklog-reporter:1.0.0"
+IMAGE="ascr.asun.cloud/visitor/worklog-reporter:1.1.0"
 IMAGE_FILE=""
 PORT=8000
 DATA_DIR=""

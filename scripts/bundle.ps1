@@ -7,7 +7,7 @@
     目标机器解压后运行「安装.bat」（Windows）或「install.sh」（Linux/macOS）即可启动。
 
 .EXAMPLE
-    .\scripts\bundle.ps1 -Version 1.0.0
+    .\scripts\bundle.ps1 -Version 1.1.0
 
 .EXAMPLE
     .\scripts\bundle.ps1 -SkipImage
@@ -16,7 +16,7 @@
 [CmdletBinding()]
 param(
     [string]$Version = '',
-    [string]$Image = 'ascr.asun.cloud/visitor/worklog-reporter:1.0.0',
+    [string]$Image = 'ascr.asun.cloud/visitor/worklog-reporter:1.1.0',
     [ValidateSet('podman', 'docker')]
     [string]$Engine = 'podman',
     [string]$OutputDir = 'dist',
