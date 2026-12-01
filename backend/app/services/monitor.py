@@ -45,6 +45,10 @@ CANDIDATE_PATHS: list[str] = [
     "/version",
 ]
 
+CHECK_ATTEMPTS = 2
+CHECK_RETRY_DELAY = 0.8
+ALERT_AFTER_FAILURES = 3
+
 PATH_PROMPT = (
     "你是一名熟悉常见 Web 框架的运维工程师。下面是一个服务的首页内容片段。\n"
     "请根据框架特征（Spring Boot / Django / Express / Gin / FastAPI / ASP.NET 等）"
@@ -184,7 +188,20 @@ async def probe_health_paths(
     }
 
 
-async def _request(monitor: Monitor) -> tuple[bool, int, int, str]:
+def _request_error(exc: Exception, timeout: int) -> str:
+    if isinstance(exc, httpx.TimeoutException):
+        return f"请求超时（{timeout} 秒）"
+    if isinstance(exc, httpx.ConnectError):
+        return "无法建立连接"
+    if isinstance(exc, httpx.ReadError):
+        return "连接中断，未完成响应读取"
+    if isinstance(exc, httpx.RemoteProtocolError):
+        return "服务返回了无效的 HTTP 响应"
+    text = " ".join(str(exc).split())
+    return text[:300] if text else f"{type(exc).__name__}：连接失败，未返回详细错误"
+
+
+async def _request_once(monitor: Monitor) -> tuple[bool, int, int, str]:
     base = _normalize_base(monitor.url)
     target = _join(base, monitor.health_path or "/")
     started = perf_counter()
@@ -207,7 +224,23 @@ async def _request(monitor: Monitor) -> tuple[bool, int, int, str]:
         return True, resp.status_code, latency, ""
     except Exception as exc:  # noqa: BLE001 - 任何异常都算不可用
         latency = int((perf_counter() - started) * 1000)
-        return False, 0, latency, str(exc)[:300]
+        return False, 0, latency, _request_error(exc, monitor.timeout)
+
+
+async def _request(monitor: Monitor) -> tuple[bool, int, int, str]:
+    """执行一次监控检查，并对瞬时网络故障自动重试一次。"""
+    total_started = perf_counter()
+    last_result = (False, 0, 0, "检查失败")
+    for attempt in range(CHECK_ATTEMPTS):
+        result = await _request_once(monitor)
+        if result[0]:
+            latency = int((perf_counter() - total_started) * 1000)
+            return True, result[1], latency, ""
+        last_result = result
+        if attempt < CHECK_ATTEMPTS - 1:
+            await asyncio.sleep(CHECK_RETRY_DELAY)
+    latency = int((perf_counter() - total_started) * 1000)
+    return False, last_result[1], latency, last_result[3]
 
 
 async def send_wechat(webhook: str, content: str) -> tuple[bool, str]:
@@ -231,23 +264,26 @@ async def send_wechat(webhook: str, content: str) -> tuple[bool, str]:
 async def perform_check(db: Session, monitor: Monitor) -> dict:
     """执行一次检查，写入结果并按状态变化触发告警。"""
     previous = monitor.last_status or ""
-    ok, status_code, latency, error = await _request(monitor)
-    status = "ok" if ok else "fail"
-
-    monitor.last_status = status
     monitor.last_check_at = now_local()
+    db.commit()
+    ok, status_code, latency, error = await _request(monitor)
+    check_status = "ok" if ok else "fail"
+
     monitor.last_latency_ms = latency
     monitor.last_error = error
     monitor.total_checks += 1
     if ok:
+        monitor.last_status = "ok"
         monitor.ok_checks += 1
         monitor.fail_count = 0
     else:
         monitor.fail_count += 1
+        if previous == "fail" or monitor.fail_count >= ALERT_AFTER_FAILURES:
+            monitor.last_status = "fail"
     db.add(
         MonitorCheck(
             monitor_id=monitor.id,
-            status=status,
+            status=check_status,
             status_code=status_code,
             latency_ms=latency,
             error=error,
@@ -256,6 +292,7 @@ async def perform_check(db: Session, monitor: Monitor) -> dict:
     db.commit()
 
     alert_note = ""
+    status = monitor.last_status or previous
     if monitor.alert_enabled and previous and previous != status:
         webhook = get_wechat_webhook(db)
         if webhook:
@@ -264,7 +301,8 @@ async def perform_check(db: Session, monitor: Monitor) -> dict:
                 content = (
                     f"【服务异常】{monitor.name}\n"
                     f"地址：{monitor.url}{monitor.health_path or '/'}\n"
-                    f"错误：{error or '未知错误'}\n"
+                    f"错误：{error or f'检查失败，HTTP {status_code}'}\n"
+                    f"耗时：{latency} ms\n"
                     f"时间：{stamp}"
                 )
             else:
@@ -280,7 +318,7 @@ async def perform_check(db: Session, monitor: Monitor) -> dict:
             alert_note = "未配置 webhook，未通知"
 
     return {
-        "status": status,
+        "status": check_status,
         "status_code": status_code,
         "latency_ms": latency,
         "error": error,
@@ -295,6 +333,10 @@ async def run_check(monitor_id: int) -> None:
         monitor = db.get(Monitor, monitor_id)
         if not monitor or not monitor.enabled:
             return
+        if monitor.last_check_at:
+            elapsed = now_local() - monitor.last_check_at
+            if elapsed < timedelta(minutes=max(1, monitor.interval_minutes)):
+                return
         await perform_check(db, monitor)
     finally:
         db.close()

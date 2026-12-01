@@ -16,6 +16,7 @@ import type {
   MonitorPayload,
   ProbeResult,
   Report,
+  ReviewPushResult,
   ReviewTask,
   SetupStatus,
   WorkEntry,
@@ -173,7 +174,9 @@ export const reviewApi = {
       .post<{ total: number; results: Array<Record<string, unknown>> }>('/reviews/run', payload)
       .then((r) => r.data),
   pushIssues: (id: number) =>
-    http.post<{ created: number; failed: number }>(`/reviews/${id}/issues`).then((r) => r.data),
+    http.post<ReviewPushResult>(`/reviews/${id}/issues`).then((r) => r.data),
+  pushFinding: (findingId: number) =>
+    http.post<ReviewPushResult>(`/reviews/findings/${findingId}/push`).then((r) => r.data),
   ignoreFinding: (findingId: number) =>
     http.post(`/reviews/findings/${findingId}/ignore`).then((r) => r.data),
   remove: (id: number) => http.delete(`/reviews/${id}`).then((r) => r.data),

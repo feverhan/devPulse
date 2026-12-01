@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 import pytest
 
-from app.services.review import _normalize_finding, build_issue_body, parse_findings
+from app.services.gitplatform import PlatformError
+from app.services.review import _normalize_finding, build_issue_body, parse_findings, push_issue
 
 
 def test_parse_findings_plain_json_array():
@@ -84,8 +86,13 @@ class _IssueHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(length) or b"{}")
-        type(self).created.append({"path": self.path, "body": body})
+        raw = self.rfile.read(length) or b"{}"
+        content_type = self.headers.get("Content-Type") or ""
+        if "application/x-www-form-urlencoded" in content_type:
+            body = {key: values[0] for key, values in parse_qs(raw.decode()).items()}
+        else:
+            body = json.loads(raw)
+        type(self).created.append({"path": self.path, "body": body, "content_type": content_type})
         payload = json.dumps({"number": 42, "html_url": "https://example.com/issues/42"}).encode()
         self.send_response(201)
         self.send_header("Content-Type", "application/json")
@@ -124,7 +131,83 @@ async def test_gitee_create_issue(issue_server):
     client = GiteeClient(issue_server, "token")
     result = await client.create_issue("demo", "repo", "标题", "正文")
     assert result["number"] == 42
-    assert "access_token=token" in _IssueHandler.created[0]["path"]
+    request = _IssueHandler.created[0]
+    assert request["path"] == "/api/v5/repos/demo/issues"
+    assert request["body"]["repo"] == "repo"
+    assert request["body"]["access_token"] == "token"
+
+
+@pytest.mark.asyncio
+async def test_push_issue_retries_failed_finding():
+    class _Finding:
+        id = 7
+        severity = "high"
+        title = "未处理异常"
+        file_path = "src/a.py"
+        line = 12
+        category = "异常处理"
+        detail = "调用可能抛错。\n\n推送失败：旧错误"
+        status = "failed"
+        issue_number = None
+        issue_url = ""
+
+    class _Review:
+        commit_sha = "abc1234"
+        commit_subject = "feat: 某功能"
+        commit_url = "https://example.com/commit/abc1234"
+
+    class _Repo:
+        owner = "demo"
+        repo = "repo"
+
+    class _Client:
+        async def create_issue(self, owner, repo, title, body):
+            assert "旧错误" not in body
+            assert finding.status == "failed"
+            return {"number": 43, "url": "https://example.com/issues/43"}
+
+    finding = _Finding()
+    ok, error = await push_issue(_Client(), _Repo(), _Review(), finding)
+    assert ok is True
+    assert error == ""
+    assert finding.status == "created"
+    assert finding.issue_number == 43
+    assert "推送失败" not in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_push_issue_failure_stays_retryable():
+    class _Finding:
+        id = 8
+        severity = "medium"
+        title = "资源未释放"
+        file_path = "src/b.py"
+        line = 20
+        category = "资源泄漏"
+        detail = "连接未关闭。"
+        status = "pending"
+        issue_number = None
+        issue_url = ""
+
+    class _Review:
+        commit_sha = "def5678"
+        commit_subject = "fix: 某问题"
+        commit_url = ""
+
+    class _Repo:
+        owner = "demo"
+        repo = "repo"
+
+    class _Client:
+        async def create_issue(self, owner, repo, title, body):
+            raise PlatformError("令牌缺少权限")
+
+    finding = _Finding()
+    ok, error = await push_issue(_Client(), _Repo(), _Review(), finding)
+    assert ok is False
+    assert error == "令牌缺少权限"
+    assert finding.status == "failed"
+    assert "推送失败：令牌缺少权限" in finding.detail
 
 
 def test_reviews_list_is_empty_by_default(client):

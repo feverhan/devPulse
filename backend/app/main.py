@@ -78,7 +78,7 @@ def _reset_stale_tasks() -> None:
         db.close()
 
 
-app = FastAPI(title=settings.app_name, version="1.1.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="1.1.1", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -103,7 +103,7 @@ app.include_router(setup.router)
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "app": settings.app_name, "version": "1.1.0"}
+    return {"status": "ok", "app": settings.app_name, "version": "1.1.1"}
 
 
 def _static_dir() -> Path | None:

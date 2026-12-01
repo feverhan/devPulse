@@ -9,6 +9,9 @@ import pytest
 from app.services.monitor import (
     _join,
     _normalize_base,
+    _request,
+    _request_error,
+    perform_check,
     probe_health_paths,
     send_wechat,
 )
@@ -124,8 +127,6 @@ async def test_check_updates_monitor_and_alerts_on_state_change(service, webhook
     from app.database import SessionLocal
     from app.models import Monitor, MonitorCheck
     from app.services.config_store import save_wechat_webhook
-    from app.services.monitor import perform_check
-
     db = SessionLocal()
     try:
         save_wechat_webhook(db, webhook)
@@ -162,6 +163,102 @@ async def test_check_updates_monitor_and_alerts_on_state_change(service, webhook
 
         history = db.query(MonitorCheck).filter(MonitorCheck.monitor_id == monitor.id).count()
         assert history == 2
+
+        db.execute(delete(MonitorCheck).where(MonitorCheck.monitor_id == monitor.id))
+        db.delete(monitor)
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_request_error_describes_timeout():
+    import httpx
+
+    error = _request_error(httpx.ReadTimeout(""), 20)
+    assert error == "请求超时（20 秒）"
+
+
+@pytest.mark.asyncio
+async def test_request_retries_transient_failure(monkeypatch):
+    import app.services.monitor as monitor_service
+    from app.models import Monitor
+
+    calls = 0
+
+    async def fake_request_once(_monitor):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return False, 0, 10000, "请求超时（10 秒）"
+        return True, 200, 120, ""
+
+    monkeypatch.setattr(monitor_service, "_request_once", fake_request_once)
+    monkeypatch.setattr(monitor_service, "CHECK_RETRY_DELAY", 0)
+    monitor = Monitor(
+        name="瞬时抖动",
+        url="https://example.com",
+        health_path="/health",
+        timeout=10,
+    )
+    ok, status_code, latency, error = await _request(monitor)
+    assert ok is True
+    assert status_code == 200
+    assert error == ""
+    assert latency >= 0
+    assert calls == 2
+
+
+@pytest.mark.asyncio
+async def test_failure_alerts_only_after_consecutive_failures(monkeypatch, webhook):
+    import app.services.monitor as monitor_service
+    from sqlalchemy import delete
+
+    from app.database import SessionLocal
+    from app.models import Monitor, MonitorCheck
+    from app.services.config_store import save_wechat_webhook
+
+    async def fake_request(_monitor):
+        return False, 0, 10000, "请求超时（10 秒）"
+
+    monkeypatch.setattr(monitor_service, "_request", fake_request)
+    db = SessionLocal()
+    try:
+        save_wechat_webhook(db, webhook)
+        monitor = Monitor(
+            name="连续失败测试",
+            url="https://example.com",
+            health_path="/health",
+            expect_status=200,
+            interval_minutes=5,
+            timeout=10,
+            enabled=True,
+            alert_enabled=True,
+            last_status="ok",
+        )
+        db.add(monitor)
+        db.commit()
+        db.refresh(monitor)
+
+        first = await perform_check(db, monitor)
+        assert first["status"] == "fail"
+        assert monitor.fail_count == 1
+        assert monitor.last_status == "ok"
+        assert _WebhookHandler.received == []
+
+        second = await perform_check(db, monitor)
+        assert second["status"] == "fail"
+        assert monitor.fail_count == 2
+        assert monitor.last_status == "ok"
+        assert _WebhookHandler.received == []
+
+        third = await perform_check(db, monitor)
+        assert third["status"] == "fail"
+        assert monitor.fail_count == 3
+        assert monitor.last_status == "fail"
+        assert len(_WebhookHandler.received) == 1
+        content = _WebhookHandler.received[0]["text"]["content"]
+        assert "请求超时（10 秒）" in content
+        assert "未知错误" not in content
 
         db.execute(delete(MonitorCheck).where(MonitorCheck.monitor_id == monitor.id))
         db.delete(monitor)

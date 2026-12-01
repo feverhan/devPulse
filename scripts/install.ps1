@@ -14,7 +14,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Image = 'ascr.asun.cloud/visitor/worklog-reporter:1.1.0',
+    [string]$Image = 'ascr.asun.cloud/visitor/worklog-reporter:1.1.1',
     [string]$ImageFile = '',
     [int]$Port = 8000,
     [string]$DataDir = '',

@@ -167,6 +167,19 @@ export interface CodeReview {
   findings: ReviewFinding[]
 }
 
+export interface ReviewPushResult {
+  created: number
+  failed: number
+  review_id?: number
+  finding_id?: number
+  error?: string
+  errors?: Array<{
+    finding_id: number
+    title: string
+    message: string
+  }>
+}
+
 export interface Monitor {
   id: number
   name: string

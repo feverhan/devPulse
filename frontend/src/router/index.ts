@@ -65,6 +65,12 @@ const router = createRouter({
           meta: { title: '代码审查' },
         },
         {
+          path: 'reviews/:id',
+          name: 'review-detail',
+          component: () => import('@/views/ReviewDetailView.vue'),
+          meta: { title: '审查详情' },
+        },
+        {
           path: 'reports',
           name: 'reports',
           component: () => import('@/views/ReportsView.vue'),

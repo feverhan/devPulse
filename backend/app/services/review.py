@@ -296,7 +296,8 @@ def _short_error(exc: Exception, limit: int = 160) -> str:
 
 
 def build_issue_body(finding: ReviewFinding, review: CodeReview) -> str:
-    lines = ["## 问题描述", "", finding.detail or finding.title, "", "## 位置", ""]
+    detail = _finding_detail(finding)
+    lines = ["## 问题描述", "", detail or finding.title, "", "## 位置", ""]
     if finding.file_path:
         lines.append(f"- 文件：`{finding.file_path}`")
     if finding.line:
@@ -312,27 +313,58 @@ def build_issue_body(finding: ReviewFinding, review: CodeReview) -> str:
     return "\n".join(lines)
 
 
+def _finding_detail(finding: ReviewFinding) -> str:
+    return (finding.detail or "").split("\n\n推送失败：", 1)[0].rstrip()
+
+
+async def push_issue(client, repo: Repo, review: CodeReview, finding: ReviewFinding) -> tuple[bool, str]:
+    detail = _finding_detail(finding)
+    title = f"[{SEVERITY_LABEL.get(finding.severity, '一般')}] {finding.title}"
+    try:
+        result = await client.create_issue(repo.owner, repo.repo, title, build_issue_body(finding, review))
+    except PlatformError as exc:
+        finding.status = "failed"
+        finding.detail = f"{detail}\n\n推送失败：{exc}".strip()
+        return False, str(exc)
+    finding.issue_number = result.get("number")
+    finding.issue_url = result.get("url") or ""
+    finding.status = "created"
+    finding.detail = detail
+    return True, ""
+
+
 async def push_findings(db: Session, repo: Repo, review: CodeReview) -> dict:
     client = build_client(repo.platform, repo.base_url, decrypt(repo.token_enc), settings.request_timeout)
     created = 0
     failed = 0
+    errors: list[dict] = []
     for finding in review.findings:
-        if finding.status != "pending":
+        if finding.status not in ("pending", "failed"):
             continue
-        title = f"[{SEVERITY_LABEL.get(finding.severity, '一般')}] {finding.title}"
-        try:
-            result = await client.create_issue(
-                repo.owner, repo.repo, title, build_issue_body(finding, review)
-            )
-        except PlatformError as exc:
-            finding.status = "failed"
-            finding.detail = f"{finding.detail}\n\n推送失败：{exc}".strip()
+        ok, error = await push_issue(client, repo, review, finding)
+        if ok:
+            created += 1
+        else:
             failed += 1
-            continue
-        finding.issue_number = result.get("number")
-        finding.issue_url = result.get("url") or ""
-        finding.status = "created"
-        created += 1
+            errors.append({"finding_id": finding.id, "title": finding.title, "message": error})
     db.commit()
     db.refresh(review)
-    return {"created": created, "failed": failed, "review_id": review.id}
+    return {"created": created, "failed": failed, "errors": errors, "review_id": review.id}
+
+
+async def push_single_finding(
+    db: Session,
+    repo: Repo,
+    review: CodeReview,
+    finding: ReviewFinding,
+) -> dict:
+    client = build_client(repo.platform, repo.base_url, decrypt(repo.token_enc), settings.request_timeout)
+    ok, error = await push_issue(client, repo, review, finding)
+    db.commit()
+    return {
+        "created": 1 if ok else 0,
+        "failed": 0 if ok else 1,
+        "error": error,
+        "finding_id": finding.id,
+        "review_id": review.id,
+    }

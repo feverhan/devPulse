@@ -10,7 +10,7 @@ from ..deps import require_auth
 from ..models import CodeReview, Repo, ReviewFinding, ReviewTask
 from ..services import task_queue
 from ..services.gitplatform import PlatformError
-from ..services.review import push_findings, run_task
+from ..services.review import push_findings, push_single_finding, run_task
 
 router = APIRouter(prefix="/api/reviews", tags=["reviews"], dependencies=[Depends(require_auth)])
 
@@ -176,6 +176,25 @@ def ignore_finding(finding_id: int, db: Session = Depends(get_db)) -> dict:
     finding.status = "ignored"
     db.commit()
     return {"ok": True}
+
+
+@router.post("/findings/{finding_id}/push")
+async def push_finding(finding_id: int, db: Session = Depends(get_db)) -> dict:
+    finding = db.get(ReviewFinding, finding_id)
+    if not finding:
+        raise HTTPException(status_code=404, detail="问题不存在")
+    if finding.status not in ("pending", "failed"):
+        raise HTTPException(status_code=409, detail="该问题当前不可推送")
+    review = db.get(CodeReview, finding.review_id)
+    if not review:
+        raise HTTPException(status_code=404, detail="审查记录不存在")
+    repo = db.get(Repo, review.repo_id)
+    if not repo:
+        raise HTTPException(status_code=404, detail="仓库不存在")
+    try:
+        return await push_single_finding(db, repo, review, finding)
+    except PlatformError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.delete("/{review_id}")

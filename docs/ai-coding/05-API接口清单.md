@@ -43,7 +43,8 @@
 - `POST /tasks` 创建审查任务；`GET /tasks` 任务列表；`GET /tasks/{task_id}` 任务进度
 - `POST /tasks/{task_id}/cancel` 取消任务
 - `GET /` 审查结果列表；`GET /{review_id}` 单提交详情
-- `POST /{review_id}/issues` 推送该提交的问题为 Issue
+- `POST /{review_id}/issues` 批量推送待处理或失败问题为 Issue
+- `POST /findings/{finding_id}/push` 单条推送或重试失败问题
 - `POST /findings/{finding_id}/ignore` 忽略单条问题
 - `DELETE /{review_id}` 删除审查记录
 

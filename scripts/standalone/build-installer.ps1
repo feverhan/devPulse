@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    构建 Windows MSI 安装包与便携包。
+    构建 Windows MSI 安装包、便携 ZIP 与便携 tar.gz。
 
 .DESCRIPTION
     使用 PyInstaller onedir 模式构建 GUI，避免单文件自解压结构触发安全软件误报。
@@ -112,8 +112,44 @@ try {
     if ($LASTEXITCODE -ne 0) { throw '便携包生成失败' }
     Ok "便携包 $portable"
 
+    $zip = Join-Path $dist "devpulse-$Version-portable.zip"
+    $zipStage = Join-Path $buildRoot ("portable-zip-" + [guid]::NewGuid().ToString('N'))
+    $zipApp = Join-Path $zipStage "DevPulse-$Version"
+    New-Item -ItemType Directory -Force -Path $zipApp | Out-Null
+    Copy-Item -LiteralPath (Join-Path $onedir 'devpulse.exe') -Destination $zipApp
+    Copy-Item -LiteralPath (Join-Path $onedir '_internal') -Destination $zipApp -Recurse
+    Copy-Item -LiteralPath (Join-Path $root '.env.example') -Destination $zipApp
+
+    $launcher = @'
+@echo off
+setlocal
+cd /d "%~dp0"
+start "" "%~dp0devpulse.exe"
+endlocal
+'@
+    [System.IO.File]::WriteAllText(
+        (Join-Path $zipApp '启动 Dev Pulse.cmd'),
+        $launcher,
+        (New-Object System.Text.UTF8Encoding($false))
+    )
+    $guide = @"
+Dev Pulse $Version
+
+双击“启动 Dev Pulse.cmd”即可启动，无需安装或管理员权限。
+首次启动会打开图形启动器，在窗口中点击“启动”，再点击“打开页面”。
+
+数据默认保存在 %LOCALAPPDATA%\devpulse。
+"@
+    [System.IO.File]::WriteAllText(
+        (Join-Path $zipApp '使用说明.txt'),
+        $guide,
+        (New-Object System.Text.UTF8Encoding($false))
+    )
+    Compress-Archive -LiteralPath $zipApp -DestinationPath $zip -CompressionLevel Optimal -Force
+    Ok "便携 ZIP $zip"
+
     Step '生成校验值'
-    foreach ($file in @($msi, $portable)) {
+    foreach ($file in @($msi, $portable, $zip)) {
         $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
         $name = Split-Path -Leaf $file
         [System.IO.File]::WriteAllText(

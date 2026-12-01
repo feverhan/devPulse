@@ -66,6 +66,18 @@ def _parse_commit(raw: dict) -> FetchedCommit:
     )
 
 
+def _response_message(response: httpx.Response, limit: int = 240) -> str:
+    try:
+        data = response.json()
+    except ValueError:
+        return " ".join(response.text.split())[:limit]
+    if isinstance(data, dict):
+        message = data.get("message") or data.get("error") or data.get("error_description")
+        if message:
+            return str(message)[:limit]
+    return " ".join(response.text.split())[:limit]
+
+
 async def _request(client: httpx.AsyncClient, method: str, url: str, **kwargs) -> httpx.Response:
     """统一的请求入口，把网络异常转成可读的 PlatformError。"""
     try:
@@ -186,7 +198,12 @@ class GiteaClient(PlatformClient):
         async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers()) as client:
             resp = await _request(client, "POST", url, json=payload)
             if resp.status_code >= 400:
-                raise PlatformError(f"Gitea 创建 Issue 失败：HTTP {resp.status_code} {resp.text[:200]}")
+                detail = _response_message(resp)
+                if resp.status_code in (401, 403):
+                    detail = f"令牌无权创建 Issue：{detail}"
+                elif resp.status_code == 404:
+                    detail = f"仓库不存在、无访问权限或未启用 Issue：{detail}"
+                raise PlatformError(f"Gitea 创建 Issue 失败：HTTP {resp.status_code} {detail}")
             data = resp.json()
             return {
                 "number": data.get("number"),
@@ -274,13 +291,23 @@ class GiteeClient(PlatformClient):
             return resp.text
 
     async def create_issue(self, owner: str, repo: str, title: str, body: str) -> dict:
-        url = f"{self.base_url}/api/v5/repos/{owner}/{repo}/issues"
-        params = {"access_token": self.token} if self.token else {}
-        payload = {"title": title, "body": body}
+        url = f"{self.base_url}/api/v5/repos/{owner}/issues"
+        payload = {
+            "repo": repo,
+            "title": title,
+            "body": body,
+        }
+        if self.token:
+            payload["access_token"] = self.token
         async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers()) as client:
-            resp = await _request(client, "POST", url, params=params, json=payload)
+            resp = await _request(client, "POST", url, data=payload)
             if resp.status_code >= 400:
-                raise PlatformError(f"Gitee 创建 Issue 失败：HTTP {resp.status_code} {resp.text[:200]}")
+                detail = _response_message(resp)
+                if resp.status_code in (401, 403):
+                    detail = f"令牌缺少仓库 Issue 写权限：{detail}"
+                elif resp.status_code == 404:
+                    detail = f"仓库或企业空间不可用：{detail}"
+                raise PlatformError(f"Gitee 创建 Issue 失败：HTTP {resp.status_code} {detail}")
             data = resp.json()
             return {
                 "number": data.get("number"),
