@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Promotion, Refresh } from '@element-plus/icons-vue'
+import { Refresh } from '@element-plus/icons-vue'
 import { repoApi, reviewApi } from '@/api'
 import type { CodeReview, Repo, ReviewTask } from '@/api/types'
 import { formatDateTime } from '@/utils/format'
@@ -15,7 +15,6 @@ const rows = ref<CodeReview[]>([])
 const repos = ref<Repo[]>([])
 
 const repoId = ref<number | null>(null)
-const limit = ref(5)
 
 let timer: number | undefined
 
@@ -84,20 +83,31 @@ function stopPolling() {
   }
 }
 
-async function run() {
+async function createReview(onlyNew: boolean, count: number) {
   if (!repoId.value) return
   running.value = true
   try {
     await reviewApi.createTask({
       repo_id: repoId.value,
-      limit: limit.value,
-      only_new: true,
+      limit: count,
+      only_new: onlyNew,
     })
-    ElMessage.success('任务已创建，正在后台审核')
+    ElMessage.success(onlyNew ? '审查任务已创建' : `已创建最近 ${count} 个提交的复查任务`)
     await loadTasks()
     ensurePolling()
   } finally {
     running.value = false
+  }
+}
+
+function runNew() {
+  void createReview(true, 10)
+}
+
+function runRecent(command: string) {
+  const count = Number(command)
+  if (Number.isFinite(count) && count > 0) {
+    void createReview(false, count)
   }
 }
 
@@ -135,34 +145,36 @@ onBeforeUnmount(stopPolling)
   <div>
     <div class="toolbar">
       <div class="toolbar-filters">
-        <el-select v-model="repoId" placeholder="选择仓库" style="width: 200px">
+        <span class="toolbar-label">仓库</span>
+        <el-select v-model="repoId" placeholder="选择仓库" style="width: 220px">
           <el-option v-for="item in repos" :key="item.id" :label="item.name" :value="item.id" />
         </el-select>
-        <el-input-number
-          v-model="limit"
-          :min="1"
-          :max="50"
-          controls-position="right"
-          style="width: 120px"
-        />
       </div>
       <div class="toolbar-actions">
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
-        <el-button
+        <el-dropdown
+          split-button
           type="primary"
-          :icon="Promotion"
-          :loading="running"
-          :disabled="!repoId"
-          @click="run"
+          :disabled="!repoId || running"
+          @click="runNew"
+          @command="runRecent"
         >
-          创建审查任务
-        </el-button>
+          {{ running ? '正在创建…' : '审查新提交' }}
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="5">复查最近 5 个提交</el-dropdown-item>
+              <el-dropdown-item command="10">复查最近 10 个提交</el-dropdown-item>
+              <el-dropdown-item command="20">复查最近 20 个提交</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </div>
     </div>
 
     <section class="panel panel-pad" style="margin-bottom: 14px">
       <h3 class="panel-title">审查任务</h3>
-      <el-table v-loading="loading" :data="tasks" style="width: 100%">
+      <div class="table-scroll">
+      <el-table v-loading="loading" :data="tasks" style="width: 100%; min-width: 900px">
         <el-table-column label="仓库" width="160">
           <template #default="{ row }">
             <span class="tag tag-platform">{{ row.repo_name }}</span>
@@ -218,10 +230,12 @@ onBeforeUnmount(stopPolling)
           <div class="empty-hint">暂无数据</div>
         </template>
       </el-table>
+      </div>
     </section>
 
     <section class="panel">
-      <el-table v-loading="loading" :data="rows" style="width: 100%">
+      <div class="table-scroll">
+      <el-table v-loading="loading" :data="rows" style="width: 100%; min-width: 980px">
         <el-table-column label="仓库" width="150">
           <template #default="{ row }">
             <span class="tag tag-platform">{{ row.repo_name }}</span>
@@ -268,7 +282,43 @@ onBeforeUnmount(stopPolling)
           <div class="empty-hint">暂无数据</div>
         </template>
       </el-table>
+      </div>
     </section>
 
   </div>
 </template>
+
+<style scoped>
+.toolbar-label {
+  color: var(--hud-text-mute);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.toolbar-actions :deep(.el-dropdown) {
+  display: inline-flex;
+}
+
+.toolbar-actions :deep(.el-dropdown__caret-button) {
+  border-left-color: rgba(2, 6, 23, 0.35);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+@media (max-width: 720px) {
+  .toolbar-filters,
+  .toolbar-actions {
+    width: 100%;
+  }
+
+  .toolbar-actions {
+    margin-left: 0;
+  }
+
+  .toolbar-actions :deep(.el-dropdown) {
+    flex: 1;
+  }
+}
+</style>

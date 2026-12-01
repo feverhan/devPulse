@@ -13,7 +13,7 @@ from ..security import decrypt
 from ..timeutil import now_local
 from .config_store import get_llm_config
 from .gitplatform import PlatformError, build_client
-from .llm import LLMError, chat
+from .llm import LLMError, chat, chat_stream
 
 SEVERITIES = ("high", "medium", "low")
 SEVERITY_LABEL = {"high": "严重", "medium": "一般", "low": "轻微"}
@@ -31,9 +31,9 @@ SEVERITY_ALIAS = {
     "轻微": "low",
 }
 
-MAX_DIFF_CHARS = 12000
-MAX_PATCH_FILES = 8
-MAX_PATCH_CHARS = 4000
+MAX_DIFF_CHARS = 9000
+MAX_PATCH_FILES = 6
+MAX_PATCH_CHARS = 3000
 REVIEW_LLM_TIMEOUT = 600.0
 
 REVIEW_SYSTEM_PROMPT = (
@@ -44,6 +44,7 @@ REVIEW_SYSTEM_PROMPT = (
     "2. 不报告代码风格、命名、注释、格式、缩进、import 顺序等主观偏好。\n"
     "3. 不为了凑数而报告；不确定的可以不报。\n"
     "4. 每条问题必须指明具体文件与行号。\n"
+    "5. 最多报告 8 条最重要的问题。\n"
     "输出格式：只输出一个 JSON 数组，不要输出任何其他文字，也不要用 Markdown 代码块包裹。\n"
     "数组中每个元素形如：\n"
     '{"file": "相对路径", "line": 12, "severity": "high|medium|low", '
@@ -177,12 +178,16 @@ async def review_commit(
         f"提交说明：{review.commit_subject}\n\n"
         f"代码变更：\n{material}"
     )
+    messages = [{"role": "system", "content": REVIEW_SYSTEM_PROMPT}, {"role": "user", "content": user}]
+    raw = ""
     try:
-        raw = await chat(
-            [{"role": "system", "content": REVIEW_SYSTEM_PROMPT}, {"role": "user", "content": user}],
-            config,
-            timeout=REVIEW_LLM_TIMEOUT,
-        )
+        try:
+            async for piece in chat_stream(messages, config, timeout=REVIEW_LLM_TIMEOUT):
+                raw += piece
+        except LLMError:
+            raw = ""
+        if not raw.strip():
+            raw = await chat(messages, config, timeout=REVIEW_LLM_TIMEOUT)
     except LLMError as exc:
         review.status = "failed"
         review.message = str(exc)[:500]

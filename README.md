@@ -6,7 +6,7 @@
 
 ## 下载与启动
 
-到 [Releases](https://github.com/feverhan/devPulse/releases) 下载 `devpulse-1.1.1-x64.msi` 并安装：
+到 [Releases](https://github.com/feverhan/devPulse/releases) 下载 `devpulse-1.1.2-x64.msi` 并安装：
 
 1. 运行安装包
 2. 从开始菜单打开「Dev Pulse」
@@ -16,9 +16,9 @@
 
 | 包 | 适用场景 | 说明 |
 | --- | --- | --- |
-| `devpulse-1.1.1-x64.msi` | 普通 Windows 用户 | 当前用户安装，开始菜单启动，无需管理员权限 |
-| `devpulse-1.1.1-portable.zip` | 免安装使用 | 解压后双击「启动 Dev Pulse.cmd」 |
-| `devpulse-1.1.1-portable.tar.gz` | 归档或自动化分发 | 解压后进入程序目录运行 `devpulse.exe` |
+| `devpulse-1.1.2-x64.msi` | 普通 Windows 用户 | 当前用户安装，开始菜单启动，无需管理员权限 |
+| `devpulse-1.1.2-portable.zip` | 免安装使用 | 解压后双击「启动 Dev Pulse.cmd」 |
+| `devpulse-1.1.2-portable.tar.gz` | 归档或自动化分发 | 解压后进入程序目录运行 `devpulse.exe` |
 
 ```bash
 devpulse-cli.exe --port 8000 --data-dir D:\devpulse\data --no-browser
@@ -142,7 +142,7 @@ docker compose -f docker-compose.mysql.yml up -d --build
 单容器快速启动：
 
 ```bash
-docker run -d -p 8000:8000 -v devpulse-data:/app/data worklog-reporter:1.1.1
+docker run -d -p 8000:8000 -v devpulse-data:/app/data worklog-reporter:1.1.2
 ```
 
 > Windows 绑定挂载目录上 SQLite WAL 可能创建失败，容器部署用命名卷 `-v devpulse-data:/app/data`，不要用 `-v ./data:/app/data`。
